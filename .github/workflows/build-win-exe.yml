@@ -1,0 +1,235 @@
+name: Build Nicegram Windows EXE
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build configuration (Release recommended for standalone EXE)'
+        required: true
+        default: 'Release'
+        type: choice
+        options:
+          - Release
+          - Debug
+      api_id:
+        description: 'Telegram API ID (leave default for open credentials, or use repo secret TDESKTOP_API_ID)'
+        required: false
+        default: '611335'
+        type: string
+      api_hash:
+        description: 'Telegram API Hash (leave default for open credentials, or use repo secret TDESKTOP_API_HASH)'
+        required: false
+        default: 'd524b414d21f4d37f08684c1df41ac9c'
+        type: string
+      only_cache:
+        description: 'Only build & cache third-party libraries (set true if first run hits timeout)'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  build-win64:
+    name: Windows x64 (${{ inputs.build_type || 'Release' }})
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    env:
+      PREPARE_PATH: "Telegram/build/prepare/prepare.py"
+      BUILD_TYPE: ${{ inputs.build_type || 'Release' }}
+      ONLY_CACHE: ${{ inputs.only_cache || false }}
+
+    defaults:
+      run:
+        shell: cmd
+
+    steps:
+      - name: Prepare directories
+        run: |
+          mkdir %userprofile%\TBuild\Libraries
+          mklink /d %GITHUB_WORKSPACE%\TBuild %userprofile%\TBuild
+          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+          echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+
+      - name: Get repository name
+        shell: bash
+        run: echo "REPO_NAME=${GITHUB_REPOSITORY##*/}" >> $GITHUB_ENV
+
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}
+
+      - name: Populate missing submodules (ZIP-origin fallback)
+        shell: bash
+        run: |
+          set -e
+          REPO_DIR="$TBUILD/$REPO_NAME"
+          cd "$REPO_DIR"
+
+          declare -A SUB_SHAS=(
+            ["cmake"]="2b73962997cc8db52f6597262bdd87f784be3b0d"
+            ["Telegram/codegen"]="4a7b8bbee859d1a4421f01a34a6b137a7c8cf288"
+            ["Telegram/lib_base"]="82d182a275e197fd717fecc86193d9d91f4fc5b5"
+            ["Telegram/lib_crl"]="7a165302fed408c84b2d1c2513e35a21a141da44"
+            ["Telegram/lib_lottie"]="49d67cf66d3573cd71a3228af47a4ac59b64fc90"
+            ["Telegram/lib_qr"]="6fdf60461444ba150e13ac36009c0ffce72c4c83"
+            ["Telegram/lib_rpl"]="c57cccffb01d85570decd7fccb88419c9a682e63"
+            ["Telegram/lib_spellcheck"]="1f18c1e35b99697fe58d48d7f5a88e96c928128e"
+            ["Telegram/lib_storage"]="ccdc72548a5065b5991b4e06e610d76bc4f6023e"
+            ["Telegram/lib_tl"]="aa7791326d9b8516fa0f8086599414c7bd645382"
+            ["Telegram/lib_translate"]="09c10726220e6862ca91d39b5dec5119aa0177bc"
+            ["Telegram/lib_ui"]="1bd0a016f3b4c9709d5571d978603fbb805b80e7"
+            ["Telegram/lib_webrtc"]="52636e86eaa493de670daf71959d000b281bd153"
+            ["Telegram/lib_webview"]="6e7f818f37875c9049c97f93d743327a222186ea"
+            ["Telegram/ThirdParty/cld3"]="b48dc46512566f5a2d41118c8c1116c4f96dc661"
+            ["Telegram/ThirdParty/cmark-gfm"]="587a12bb54d95ac37241377e6ddc93ea0e45439b"
+            ["Telegram/ThirdParty/expected"]="292eff8bd8ee230a7df1d6a1c00c4ea0eb2f0362"
+            ["Telegram/ThirdParty/fcitx5-qt"]="c743b12e6780edf1dcfe9071531c80f050cacb95"
+            ["Telegram/ThirdParty/GSL"]="87f9d768866548b5b86e72be66c60c5abd4d9b37"
+            ["Telegram/ThirdParty/hime"]="9b3e6f9ab59d1fe4d9de73d3bf0fed7789f921c5"
+            ["Telegram/ThirdParty/hunspell"]="22c3381e2066bed616250d373fc5c935598b564a"
+            ["Telegram/ThirdParty/kcoreaddons"]="fd84da51b554eac25e35b1e3f373edaab3029b15"
+            ["Telegram/ThirdParty/kimageformats"]="df82311a1081e576c4ac020204578bb8a81b21ec"
+            ["Telegram/ThirdParty/libprisma"]="23b0d70f9709da9b38561d5706891a134d18df76"
+            ["Telegram/ThirdParty/lz4"]="5ff839680134437dbf4678f3d0c7b371d84f4964"
+            ["Telegram/ThirdParty/MicroTeX"]="51ba6314456dfb6345145e261802fb124632d5dc"
+            ["Telegram/ThirdParty/nimf"]="498ec7ffab3ac140c2469638a14451788f03e798"
+            ["Telegram/ThirdParty/QR"]="720f62bddb7226106071d4728c292cb1df519ceb"
+            ["Telegram/ThirdParty/range-v3"]="a81477931a8aa2ad025c6bda0609f38e09e4d7ec"
+            ["Telegram/ThirdParty/rlottie"]="8c69fc20cf2e150db304311f1233a4b55a8892d7"
+            ["Telegram/ThirdParty/tgcalls"]="2faee3b5524f54d56c91c2058c00e11c656a74b3"
+            ["Telegram/ThirdParty/TooManyCooks"]="b86af81982860c96295a7e95e4c60cb335615cef"
+            ["Telegram/ThirdParty/xdg-desktop-portal"]="23a76c392170dbbd26230f85ef56c3a57e52b857"
+            ["Telegram/ThirdParty/xxHash"]="bbb27a5efb85b92a0486cf361a8635715a53f6ba"
+          )
+
+          git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r key path; do
+            url_key="${key%.path}.url"
+            url="$(git config -f .gitmodules --get "$url_key")"
+            if [ ! -d "$path" ] || [ -z "$(ls -A "$path" 2>/dev/null)" ]; then
+              sha="${SUB_SHAS[$path]}"
+              echo "Cloning missing submodule: $path ($url @ $sha)"
+              rm -rf "$path"
+              git clone --filter=blob:none --no-checkout "$url" "$path"
+              git -C "$path" checkout "$sha"
+              git -C "$path" submodule update --init --recursive --depth 1
+            fi
+          done
+
+      - name: Configure SDK and cache keys
+        shell: bash
+        run: |
+          DOCPATH="$TBUILD/$REPO_NAME/docs/building-win.md"
+          SDK="$(grep "SDK version" "$DOCPATH" | sed -r 's/.*\*\*(.*)\*\* SDK version.*/\1/')"
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+
+          sed -i '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/${_Zi}//' "$PROGRAMFILES"/CMake/share/cmake*/Modules/Platform/Windows-MSVC.cmake || true
+
+          echo "$(sha256sum "$TBUILD/$REPO_NAME/$PREPARE_PATH" | awk '{ print $1 }')" > CACHE_KEY.txt
+          echo "$SDK" >> CACHE_KEY.txt
+          echo "$BUILD_TYPE" >> CACHE_KEY.txt
+          echo "CACHE_KEY=$(sha256sum CACHE_KEY.txt | awk '{ print $1 }')" >> "$GITHUB_ENV"
+
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI Builder"
+
+      - uses: Eden-CI/msvc-dev-cmd@master
+        name: Initialize MSVC Native Tools (x64)
+        with:
+          arch: x64
+          sdk: ${{ env.SDK }}
+          toolset: 14.44
+
+      - name: Configure NuGet sources
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
+
+      - name: Cache ThirdParty
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-x64-third-party-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-x64-third-party-
+
+      - name: Cache Libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.LibrariesPath }}\*
+            !${{ env.LibrariesPath }}\cache_keys
+            !${{ env.LibrariesPath }}\[qQ]t[_-]*
+            ${{ env.LibrariesPath }}\cache_keys\*
+            !${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
+          key: ${{ runner.OS }}-x64-${{ env.BUILD_TYPE }}-libs-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-x64-${{ env.BUILD_TYPE }}-libs-
+
+      - name: Cache Qt6
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.LibrariesPath }}\[qQ]t[_-]*
+            ${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
+          key: ${{ runner.OS }}-x64-${{ env.BUILD_TYPE }}-qt6-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-x64-${{ env.BUILD_TYPE }}-qt6-
+
+      - name: Prepare third-party libraries
+        run: |
+          if "%BUILD_TYPE%"=="Debug" (
+            %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat skip-release silent qt6
+          ) else (
+            %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat silent qt6
+          )
+
+      - name: Free up disk space
+        shell: bash
+        run: |
+          find "$LibrariesPath" '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.dll' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' ')' -type f ')' -o -empty ')' -delete
+
+      - name: Resolve API credentials
+        shell: bash
+        env:
+          SECRET_API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          SECRET_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          INPUT_API_ID: ${{ inputs.api_id }}
+          INPUT_API_HASH: ${{ inputs.api_hash }}
+        run: |
+          FINAL_ID="${SECRET_API_ID:-$INPUT_API_ID}"
+          FINAL_HASH="${SECRET_API_HASH:-$INPUT_API_HASH}"
+          echo "TDESKTOP_API_ID=$FINAL_ID" >> "$GITHUB_ENV"
+          echo "TDESKTOP_API_HASH=$FINAL_HASH" >> "$GITHUB_ENV"
+
+      - name: Configure and build Telegram.exe
+        if: env.ONLY_CACHE != 'true'
+        run: |
+          cd %TBUILD%\%REPO_NAME%\Telegram
+
+          call configure.bat ^
+            -G "Ninja Multi-Config" ^
+            qt6 ^
+            -D TDESKTOP_API_ID=%TDESKTOP_API_ID% ^
+            -D TDESKTOP_API_HASH=%TDESKTOP_API_HASH% ^
+            -D CMAKE_CONFIGURATION_TYPES=%BUILD_TYPE% ^
+            -D CMAKE_COMPILE_WARNING_AS_ERROR=OFF ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+
+          cmake --build ..\out --config %BUILD_TYPE% --parallel
+
+      - name: Collect EXE artifacts
+        if: env.ONLY_CACHE != 'true'
+        run: |
+          set OUT=%TBUILD%\%REPO_NAME%\out\%BUILD_TYPE%
+          mkdir artifact
+          copy /Y "%OUT%\Telegram.exe" artifact\
+          if exist "%OUT%\Updater.exe" copy /Y "%OUT%\Updater.exe" artifact\
+
+      - name: Upload Windows EXE artifact
+        if: env.ONLY_CACHE != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nicegram-Desktop-Win64-${{ env.BUILD_TYPE }}
+          path: artifact\
+          retention-days: 30
